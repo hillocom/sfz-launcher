@@ -1,0 +1,39 @@
+{
+  "name": "sfz-launcher",
+  "version": "1.0.0",
+  "description": "SFZ Finder & Drag-and-Drop Launcher for Sforzando",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build:win": "electron-builder --win --x64",
+    "build:mac": "electron-builder --mac"
+  },
+  "devDependencies": {
+    "electron": "^31.0.0",
+    "electron-builder": "^24.13.3"
+  },
+  "build": {
+    "appId": "com.example.sfzlauncher",
+    "productName": "SFZ Launcher",
+    "directories": {
+      "output": "dist"
+    },
+    "icon": "icon.png",
+    "files": [
+      "main.js",
+      "preload.js",
+      "index.html",
+      "icon.png",
+      "package.json"
+    ],
+    "win": {
+      "target": "portable",
+      "icon": "icon.png"
+    },
+    "mac": {
+      "target": "dmg",
+      "category": "public.app-category.music",
+      "icon": "icon.png"
+    }
+  }
+}

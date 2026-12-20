@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <title>SFZ Launcher</title>
+  <style>
+    :root {
+      --bg: #1e1e24;
+      --panel: #2b2b36;
+      --border: #3f3f4e;
+      --text: #e6e6eb;
+      --muted: #9a9ab0;
+      --accent: #4f8cff;
+      --accent-hover: #3b73db;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 12px;
+      overflow: hidden;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 8px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+    }
+    button {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      padding: 4px 8px;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 11px;
+      white-space: nowrap;
+    }
+    button:hover { background: var(--accent-hover); }
+    button.icon-btn {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid var(--border);
+      padding: 3px 7px;
+    }
+    button.icon-btn.active {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+    .tabs {
+      display: flex;
+      gap: 3px;
+      margin-left: auto;
+    }
+    .tab-btn {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid transparent;
+      padding: 3px 7px;
+    }
+    .tab-btn.active {
+      background: var(--bg);
+      color: var(--text);
+      border-color: var(--border);
+    }
+    .toolbar {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      padding: 6px 8px;
+      border-bottom: 1px solid var(--border);
+      background: #23232c;
+    }
+    .toolbar-row {
+      display: flex;
+      gap: 5px;
+      align-items: center;
+    }
+    input[type="text"], input[type="number"], select {
+      background: #17171c;
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 4px 6px;
+      border-radius: 4px;
+      font-size: 12px;
+      min-width: 0;
+    }
+    .container {
+      height: calc(100vh - 102px);
+      overflow-y: auto;
+      padding: 4px;
+    }
+    .hidden { display: none; }
+
+    /* コンパクトな検索 & D&D リスト */
+    .sfz-item {
+      padding: 6px 8px;
+      border-bottom: 1px solid var(--border);
+      cursor: grab;
+      transition: background 0.1s;
+    }
+    .sfz-item:hover { background: #2f3347; }
+    .sfz-item:active { cursor: grabbing; }
+    .sfz-top {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .sfz-name {
+      font-weight: 600;
+      font-size: 12px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex: 1;
+    }
+    .sfz-sub {
+      display: flex;
+      gap: 6px;
+      margin-top: 2px;
+      font-size: 11px;
+      color: var(--muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .badge {
+      display: inline-block;
+      padding: 1px 5px;
+      border-radius: 3px;
+      background: #3a3f58;
+      font-size: 10px;
+      color: #c8d3f5;
+      font-family: monospace;
+      flex-shrink: 0;
+    }
+    .badge.unregistered {
+      background: #5a3838;
+      color: #f5c2c2;
+    }
+
+    /* 一括編集テーブル */
+    table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    th, td {
+      border-bottom: 1px solid var(--border);
+      padding: 4px 5px;
+      text-align: left;
+      vertical-align: middle;
+    }
+    th {
+      background: var(--panel);
+      position: sticky;
+      top: -4px;
+      z-index: 1;
+      font-weight: 600;
+      color: var(--muted);
+      font-size: 11px;
+    }
+    td input {
+      width: 100%;
+      padding: 3px 5px;
+      font-size: 11px;
+    }
+    .dirty-row { background: rgba(79, 140, 255, 0.12); }
+  </style>
+</head>
+<body>
+  <header>
+    <button id="btn-open">フォルダ</button>
+    <button id="btn-pin" class="icon-btn" title="最前面に固定">📌 固定</button>
+    <button id="btn-lang" class="icon-btn" title="Language">EN</button>
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="search">検索</button>
+      <button class="tab-btn" data-tab="edit">編集</button>
+    </div>
+  </header>
+
+  <div class="toolbar">
+    <div class="toolbar-row">
+      <input type="text" id="filter-text" placeholder="検索（名前・出典・メモ）" style="flex: 1;" />
+      <span id="count-label" style="color: var(--muted); font-size: 11px; white-space: nowrap;">0/0</span>
+    </div>
+    <div class="toolbar-row">
+      <select id="filter-gs" style="flex: 1;">
+        <option value="">すべての音色 (GS)</option>
+        <option value="unregistered">メタ未登録のみ</option>
+      </select>
+      <button id="btn-save-all" class="hidden">保存</button>
+    </div>
+  </div>
+
+  <div class="container">
+    <div id="tab-search"></div>
+
+    <div id="tab-edit" class="hidden">
+      <table>
+        <thead>
+          <tr>
+            <th style="width: 18%;">ファイル</th>
+            <th style="width: 18%;">名前</th>
+            <th style="width: 10%;">GS No.</th>
+            <th style="width: 18%;">GS名</th>
+            <th style="width: 18%;">出典</th>
+            <th style="width: 18%;">メモ</th>
+          </tr>
+        </thead>
+        <tbody id="edit-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    // 日英テキスト辞書
+    const I18N = {
+      ja: {
+        openFolder: 'フォルダ',
+        pin: '📌 固定',
+        pinTitle: '最前面に固定',
+        langBtn: 'EN',
+        tabSearch: '検索',
+        tabEdit: '編集',
+        searchPlaceholder: '検索（名前・出典・メモ）',
+        allGs: 'すべての音色 (GS)',
+        unregisteredOnly: 'メタ未登録のみ',
+        save: '保存',
+        unregisteredBadge: '未',
+        sourceLabel: '出典',
+        memoLabel: 'メモ',
+        colFile: 'ファイル',
+        colName: '名前',
+        colGsNo: 'GS No.',
+        colGsName: 'GS名',
+        colSource: '出典',
+        colMemo: 'メモ',
+        noChanges: '変更された項目はありません。',
+        savedMsg: (n) => `${n} 件保存しました。`
+      },
+      en: {
+        openFolder: 'Folder',
+        pin: '📌 Pin',
+        pinTitle: 'Always on top',
+        langBtn: 'JP',
+        tabSearch: 'Search',
+        tabEdit: 'Edit',
+        searchPlaceholder: 'Search (name, source, memo)',
+        allGs: 'All Programs (GS)',
+        unregisteredOnly: 'Unregistered only',
+        save: 'Save',
+        unregisteredBadge: 'New',
+        sourceLabel: 'Source',
+        memoLabel: 'Memo',
+        colFile: 'File',
+        colName: 'Name',
+        colGsNo: 'GS No.',
+        colGsName: 'GS Name',
+        colSource: 'Source',
+        colMemo: 'Memo',
+        noChanges: 'No changes to save.',
+        savedMsg: (n) => `Saved ${n} item(s).`
+      }
+    };
+
+    // 初期言語：保存済みがあればそれを、なければOSの言語から自動判定
+    let currentLang = localStorage.getItem('sfz_lang') ||
+      (navigator.language && navigator.language.startsWith('ja') ? 'ja' : 'en');
+
+    function t(key) {
+      return I18N[currentLang][key] ?? key;
+    }
+
+    const GS_PROGRAMS = [
+      [0,"Acoustic Grand Piano"],[1,"Bright Acoustic Piano"],[2,"Electric Grand Piano"],[3,"Honky-tonk Piano"],
+      [4,"Electric Piano 1"],[5,"Electric Piano 2"],[6,"Harpsichord"],[7,"Clavi"],
+      [8,"Celesta"],[9,"Glockenspiel"],[10,"Music Box"],[11,"Vibraphone"],
+      [12,"Marimba"],[13,"Xylophone"],[14,"Tubular Bells"],[15,"Dulcimer"],
+      [16,"Drawbar Organ"],[17,"Percussive Organ"],[18,"Rock Organ"],[19,"Church Organ"],
+      [20,"Reed Organ"],[21,"Accordion"],[22,"Harmonica"],[23,"Tango Accordion"],
+      [24,"Acoustic Guitar (nylon)"],[25,"Acoustic Guitar (steel)"],[26,"Electric Guitar (jazz)"],[27,"Electric Guitar (clean)"],
+      [28,"Electric Guitar (muted)"],[29,"Overdriven Guitar"],[30,"Distortion Guitar"],[31,"Guitar Harmonics"],
+      [32,"Acoustic Bass"],[33,"Electric Bass (finger)"],[34,"Electric Bass (pick)"],[35,"Fretless Bass"],
+      [36,"Slap Bass 1"],[37,"Slap Bass 2"],[38,"Synth Bass 1"],[39,"Synth Bass 2"],
+      [40,"Violin"],[41,"Viola"],[42,"Cello"],[43,"Contrabass"],
+      [44,"Tremolo Strings"],[45,"Pizzicato Strings"],[46,"Orchestral Harp"],[47,"Timpani"],
+      [48,"String Ensemble 1"],[49,"String Ensemble 2"],[50,"SynthStrings 1"],[51,"SynthStrings 2"],
+      [52,"Choir Aahs"],[53,"Voice Oohs"],[54,"Synth Voice"],[55,"Orchestra Hit"],
+      [56,"Trumpet"],[57,"Trombone"],[58,"Tuba"],[59,"Muted Trumpet"],
+      [60,"French Horn"],[61,"Brass Section"],[62,"SynthBrass 1"],[63,"SynthBrass 2"],
+      [64,"Soprano Sax"],[65,"Alto Sax"],[66,"Tenor Sax"],[67,"Baritone Sax"],
+      [68,"Oboe"],[69,"English Horn"],[70,"Bassoon"],[71,"Clarinet"],
+      [72,"Piccolo"],[73,"Flute"],[74,"Recorder"],[75,"Pan Flute"],
+      [76,"Blown Bottle"],[77,"Shakuhachi"],[78,"Whistle"],[79,"Ocarina"],
+      [80,"Lead 1 (square)"],[81,"Lead 2 (sawtooth)"],[82,"Lead 3 (calliope)"],[83,"Lead 4 (chiff)"],
+      [84,"Lead 5 (charang)"],[85,"Lead 6 (voice)"],[86,"Lead 7 (fifths)"],[87,"Lead 8 (bass + lead)"],
+      [88,"Pad 1 (new age)"],[89,"Pad 2 (warm)"],[90,"Pad 3 (polysynth)"],[91,"Pad 4 (choir)"],
+      [92,"Pad 5 (bowed)"],[93,"Pad 6 (metallic)"],[94,"Pad 7 (halo)"],[95,"Pad 8 (sweep)"],
+      [96,"FX 1 (rain)"],[97,"FX 2 (soundtrack)"],[98,"FX 3 (crystal)"],[99,"FX 4 (atmosphere)"],
+      [100,"FX 5 (brightness)"],[101,"FX 6 (goblins)"],[102,"FX 7 (echoes)"],[103,"FX 8 (sci-fi)"],
+      [104,"Sitar"],[105,"Banjo"],[106,"Shamisen"],[107,"Koto"],
+      [108,"Kalimba"],[109,"Bag pipe"],[110,"Fiddle"],[111,"Shanai"],
+      [112,"Tinkle Bell"],[113,"Agogo"],[114,"Steel Drums"],[115,"Woodblock"],
+      [116,"Taiko Drum"],[117,"Melodic Tom"],[118,"Synth Drum"],[119,"Reverse Cymbal"],
+      [120,"Guitar Fret Noise"],[121,"Breath Noise"],[122,"Seashore"],[123,"Bird Tweet"],
+      [124,"Telephone Ring"],[125,"Helicopter"],[126,"Applause"],[127,"Gunshot"],
+      [999,"Misc"]
+    ];
+    const GS_MAP = new Map(GS_PROGRAMS);
+
+    const filterGsEl = document.getElementById('filter-gs');
+    for (const [num, name] of GS_PROGRAMS) {
+      const opt = document.createElement('option');
+      opt.value = String(num);
+      opt.textContent = `${String(num).padStart(3, '0')}: ${name}`;
+      filterGsEl.appendChild(opt);
+    }
+
+    let allItems = [];
+    const dirtySet = new Set();
+    let isPinned = false;
+
+    function applyLanguage() {
+      document.documentElement.lang = currentLang;
+      document.getElementById('btn-open').textContent = t('openFolder');
+
+      const pinBtn = document.getElementById('btn-pin');
+      pinBtn.textContent = t('pin');
+      pinBtn.title = t('pinTitle');
+
+      document.getElementById('btn-lang').textContent = t('langBtn');
+      document.querySelector('.tab-btn[data-tab="search"]').textContent = t('tabSearch');
+      document.querySelector('.tab-btn[data-tab="edit"]').textContent = t('tabEdit');
+
+      document.getElementById('filter-text').placeholder = t('searchPlaceholder');
+      document.getElementById('btn-save-all').textContent = t('save');
+
+      if (filterGsEl.options.length >= 2) {
+        filterGsEl.options[0].textContent = t('allGs');
+        filterGsEl.options[1].textContent = t('unregisteredOnly');
+      }
+
+      const ths = document.querySelectorAll('#tab-edit thead th');
+      const colKeys = ['colFile', 'colName', 'colGsNo', 'colGsName', 'colSource', 'colMemo'];
+      ths.forEach((th, i) => {
+        if (colKeys[i]) th.textContent = t(colKeys[i]);
+      });
+
+      render();
+    }
+
+    // 言語切り替えボタン
+    document.getElementById('btn-lang').addEventListener('click', () => {
+      currentLang = currentLang === 'ja' ? 'en' : 'ja';
+      localStorage.setItem('sfz_lang', currentLang);
+      applyLanguage();
+    });
+
+    // 最前面固定ボタン
+    const pinBtn = document.getElementById('btn-pin');
+    pinBtn.addEventListener('click', () => {
+      isPinned = !isPinned;
+      pinBtn.classList.toggle('active', isPinned);
+      window.sfzAPI.setAlwaysOnTop(isPinned);
+    });
+
+    // タブ切り替え
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        const tab = btn.dataset.tab;
+        document.getElementById('tab-search').classList.toggle('hidden', tab !== 'search');
+        document.getElementById('tab-edit').classList.toggle('hidden', tab !== 'edit');
+        document.getElementById('btn-save-all').classList.toggle('hidden', tab !== 'edit');
+        render();
+      });
+    });
+
+    // フォルダ選択
+    document.getElementById('btn-open').addEventListener('click', async () => {
+      const dir = await window.sfzAPI.selectFolder();
+      if (!dir) return;
+      allItems = await window.sfzAPI.scanSfz(dir);
+      dirtySet.clear();
+      render();
+    });
+
+    document.getElementById('filter-text').addEventListener('input', render);
+    filterGsEl.addEventListener('change', render);
+
+    // 一括保存
+    document.getElementById('btn-save-all').addEventListener('click', async () => {
+      if (dirtySet.size === 0) {
+        alert(t('noChanges'));
+        return;
+      }
+      const targets = Array.from(dirtySet);
+      const count = await window.sfzAPI.saveMetas(targets);
+      targets.forEach(item => item.hasMeta = true);
+      dirtySet.clear();
+      alert(t('savedMsg')(count));
+      render();
+    });
+
+    function getFilteredItems() {
+      const q = document.getElementById('filter-text').value.trim().toLowerCase();
+      const gs = filterGsEl.value;
+      return allItems.filter(item => {
+        if (gs === 'unregistered' && item.hasMeta) return false;
+        if (gs !== '' && gs !== 'unregistered' && String(item.meta.gs_number) !== gs) return false;
+        if (!q) return true;
+        const hay = [
+          item.fileName,
+          item.relativePath,
+          item.meta.name,
+          item.meta.gs_program,
+          item.meta.source,
+          item.meta.memo
+        ].join(' ').toLowerCase();
+        return hay.includes(q);
+      });
+    }
+
+    function render() {
+      const items = getFilteredItems();
+      document.getElementById('count-label').textContent = `${items.length}/${allItems.length}`;
+
+      // 検索 & D&D（コンパクト2段リスト）
+      const sContainer = document.getElementById('tab-search');
+      sContainer.innerHTML = '';
+      for (const item of items) {
+        const div = document.createElement('div');
+        div.className = 'sfz-item';
+        div.draggable = true;
+        div.title = [
+          item.relativePath,
+          item.meta.source ? `${t('sourceLabel')}: ${item.meta.source}` : '',
+          item.meta.memo ? `${t('memoLabel')}: ${item.meta.memo}` : ''
+        ].filter(Boolean).join('\n');
+
+        div.addEventListener('dragstart', (e) => {
+          e.preventDefault();
+          window.sfzAPI.startDrag(item.filePath);
+        });
+
+        const numStr = String(item.meta.gs_number).padStart(3, '0');
+        const statusBadge = item.hasMeta
+          ? ''
+          : `<span class="badge unregistered">${t('unregisteredBadge')}</span>`;
+        const subText = [item.meta.gs_program, item.meta.source, item.meta.memo].filter(Boolean).join(' / ');
+
+        div.innerHTML = `
+          <div class="sfz-top">
+            <span class="badge">${numStr}</span>
+            <span class="sfz-name">${escapeHtml(item.meta.name)}</span>
+            ${statusBadge}
+          </div>
+          <div class="sfz-sub">${escapeHtml(subText || item.relativePath)}</div>
+        `;
+        sContainer.appendChild(div);
+      }
+
+      // 一括編集テーブル
+      const eBody = document.getElementById('edit-tbody');
+      eBody.innerHTML = '';
+      for (const item of items) {
+        const tr = document.createElement('tr');
+        if (dirtySet.has(item)) tr.classList.add('dirty-row');
+
+        const tdFile = document.createElement('td');
+        tdFile.innerHTML = `<div style="font-size:11px;word-break:break-all;">${escapeHtml(item.fileName)}</div>`;
+
+        const tdName = createInputCell(item, 'name', tr);
+        const tdNum = createInputCell(item, 'gs_number', tr, 'number');
+        const tdProg = createInputCell(item, 'gs_program', tr);
+        tdNum.querySelector('input').addEventListener('change', (e) => {
+          const n = parseInt(e.target.value, 10);
+          if (GS_MAP.has(n)) {
+            item.meta.gs_program = GS_MAP.get(n);
+            tdProg.querySelector('input').value = item.meta.gs_program;
+          }
+        });
+
+        const tdSource = createInputCell(item, 'source', tr);
+        const tdMemo = createInputCell(item, 'memo', tr);
+
+        tr.append(tdFile, tdName, tdNum, tdProg, tdSource, tdMemo);
+        eBody.appendChild(tr);
+      }
+    }
+
+    function createInputCell(item, key, tr, type = 'text') {
+      const td = document.createElement('td');
+      const input = document.createElement('input');
+      input.type = type;
+      input.value = item.meta[key] ?? '';
+      input.addEventListener('input', () => {
+        item.meta[key] = type === 'number' ? Number(input.value) : input.value;
+        dirtySet.add(item);
+        tr.classList.add('dirty-row');
+      });
+      td.appendChild(input);
+      return td;
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '').replace(/[&<>"']/g, m => ({
+        '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+      }[m]));
+    }
+
+    // 初期言語を適用して描画
+    applyLanguage();
+  </script>
+</body>
+</html>

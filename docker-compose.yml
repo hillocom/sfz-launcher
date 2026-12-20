@@ -1,0 +1,9 @@
+services:
+  builder:
+    build: .
+    volumes:
+      - .:/project
+      - /project/node_modules
+    environment:
+      - ELECTRON_CACHE=/root/.cache/electron
+      - ELECTRON_BUILDER_CACHE=/root/.cache/electron-builder
