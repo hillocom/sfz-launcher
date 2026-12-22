@@ -119,6 +119,15 @@
       white-space: nowrap;
       flex: 1;
     }
+    .sfz-path {
+      margin-top: 2px;
+      font-size: 10px;
+      color: #828ab0;
+      font-family: monospace;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
     .sfz-sub {
       display: flex;
       gap: 6px;
@@ -164,10 +173,24 @@
       color: var(--muted);
       font-size: 11px;
     }
+    th.sortable {
+      cursor: pointer;
+      user-select: none;
+    }
+    th.sortable:hover {
+      color: var(--text);
+    }
     td input {
       width: 100%;
       padding: 3px 5px;
       font-size: 11px;
+    }
+    .file-path-sub {
+      font-size: 10px;
+      color: #828ab0;
+      font-family: monospace;
+      word-break: break-all;
+      margin-top: 2px;
     }
     .dirty-row { background: rgba(79, 140, 255, 0.12); }
   </style>
@@ -185,7 +208,7 @@
 
   <div class="toolbar">
     <div class="toolbar-row">
-      <input type="text" id="filter-text" placeholder="検索（名前・出典・メモ）" style="flex: 1;" />
+      <input type="text" id="filter-text" placeholder="検索（名前・パス・出典・メモ）" style="flex: 1;" />
       <span id="count-label" style="color: var(--muted); font-size: 11px; white-space: nowrap;">0/0</span>
     </div>
     <div class="toolbar-row">
@@ -204,12 +227,12 @@
       <table>
         <thead>
           <tr>
-            <th style="width: 18%;">ファイル</th>
-            <th style="width: 18%;">名前</th>
-            <th style="width: 10%;">GS No.</th>
-            <th style="width: 18%;">GS名</th>
-            <th style="width: 18%;">出典</th>
-            <th style="width: 18%;">メモ</th>
+            <th id="th-path" class="sortable" style="width: 24%;">ファイル / パス</th>
+            <th style="width: 16%;">名前</th>
+            <th id="th-gs" class="sortable" style="width: 9%;">GS No.</th>
+            <th style="width: 17%;">GS名</th>
+            <th style="width: 17%;">出典</th>
+            <th style="width: 17%;">メモ</th>
           </tr>
         </thead>
         <tbody id="edit-tbody"></tbody>
@@ -227,14 +250,14 @@
         langBtn: 'EN',
         tabSearch: '検索',
         tabEdit: '編集',
-        searchPlaceholder: '検索（名前・出典・メモ）',
+        searchPlaceholder: '検索（名前・パス・出典・メモ）',
         allGs: 'すべての音色 (GS)',
         unregisteredOnly: 'メタ未登録のみ',
         save: '保存',
         unregisteredBadge: '未',
         sourceLabel: '出典',
         memoLabel: 'メモ',
-        colFile: 'ファイル',
+        colFile: 'ファイル / パス',
         colName: '名前',
         colGsNo: 'GS No.',
         colGsName: 'GS名',
@@ -250,14 +273,14 @@
         langBtn: 'JP',
         tabSearch: 'Search',
         tabEdit: 'Edit',
-        searchPlaceholder: 'Search (name, source, memo)',
+        searchPlaceholder: 'Search (name, path, source, memo)',
         allGs: 'All Programs (GS)',
         unregisteredOnly: 'Unregistered only',
         save: 'Save',
         unregisteredBadge: 'New',
         sourceLabel: 'Source',
         memoLabel: 'Memo',
-        colFile: 'File',
+        colFile: 'File / Path',
         colName: 'Name',
         colGsNo: 'GS No.',
         colGsName: 'GS Name',
@@ -268,7 +291,6 @@
       }
     };
 
-    // 初期言語：保存済みがあればそれを、なければOSの言語から自動判定
     let currentLang = localStorage.getItem('sfz_lang') ||
       (navigator.language && navigator.language.startsWith('ja') ? 'ja' : 'en');
 
@@ -324,6 +346,38 @@
     let allItems = [];
     const dirtySet = new Set();
     let isPinned = false;
+
+    // 並べ替え状態（'gs' または 'path'）
+    let sortKey = 'gs';
+    let sortAsc = true;
+
+    function updateSortHeaders() {
+      const thPath = document.getElementById('th-path');
+      const thGs = document.getElementById('th-gs');
+      const arrow = sortAsc ? ' ▲' : ' ▼';
+      thPath.textContent = t('colFile') + (sortKey === 'path' ? arrow : '');
+      thGs.textContent = t('colGsNo') + (sortKey === 'gs' ? arrow : '');
+    }
+
+    document.getElementById('th-path').addEventListener('click', () => {
+      if (sortKey === 'path') {
+        sortAsc = !sortAsc;
+      } else {
+        sortKey = 'path';
+        sortAsc = true;
+      }
+      render();
+    });
+
+    document.getElementById('th-gs').addEventListener('click', () => {
+      if (sortKey === 'gs') {
+        sortAsc = !sortAsc;
+      } else {
+        sortKey = 'gs';
+        sortAsc = true;
+      }
+      render();
+    });
 
     function applyLanguage() {
       document.documentElement.lang = currentLang;
@@ -408,10 +462,10 @@
       render();
     });
 
-    function getFilteredItems() {
+    function getFilteredAndSortedItems() {
       const q = document.getElementById('filter-text').value.trim().toLowerCase();
       const gs = filterGsEl.value;
-      return allItems.filter(item => {
+      const filtered = allItems.filter(item => {
         if (gs === 'unregistered' && item.hasMeta) return false;
         if (gs !== '' && gs !== 'unregistered' && String(item.meta.gs_number) !== gs) return false;
         if (!q) return true;
@@ -425,13 +479,26 @@
         ].join(' ').toLowerCase();
         return hay.includes(q);
       });
+
+      filtered.sort((a, b) => {
+        let cmp = 0;
+        if (sortKey === 'path') {
+          cmp = a.relativePath.localeCompare(b.relativePath, undefined, { numeric: true, sensitivity: 'base' });
+        } else {
+          cmp = (a.meta.gs_number - b.meta.gs_number) || a.meta.name.localeCompare(b.meta.name);
+        }
+        return sortAsc ? cmp : -cmp;
+      });
+
+      return filtered;
     }
 
     function render() {
-      const items = getFilteredItems();
+      updateSortHeaders();
+      const items = getFilteredAndSortedItems();
       document.getElementById('count-label').textContent = `${items.length}/${allItems.length}`;
 
-      // 検索 & D&D（コンパクト2段リスト）
+      // 検索 & D&D（パス表示付き3段リスト）
       const sContainer = document.getElementById('tab-search');
       sContainer.innerHTML = '';
       for (const item of items) {
@@ -439,7 +506,7 @@
         div.className = 'sfz-item';
         div.draggable = true;
         div.title = [
-          item.relativePath,
+          item.filePath,
           item.meta.source ? `${t('sourceLabel')}: ${item.meta.source}` : '',
           item.meta.memo ? `${t('memoLabel')}: ${item.meta.memo}` : ''
         ].filter(Boolean).join('\n');
@@ -461,7 +528,8 @@
             <span class="sfz-name">${escapeHtml(item.meta.name)}</span>
             ${statusBadge}
           </div>
-          <div class="sfz-sub">${escapeHtml(subText || item.relativePath)}</div>
+          <div class="sfz-path">${escapeHtml(item.relativePath)}</div>
+          ${subText ? `<div class="sfz-sub">${escapeHtml(subText)}</div>` : ''}
         `;
         sContainer.appendChild(div);
       }
@@ -474,7 +542,11 @@
         if (dirtySet.has(item)) tr.classList.add('dirty-row');
 
         const tdFile = document.createElement('td');
-        tdFile.innerHTML = `<div style="font-size:11px;word-break:break-all;">${escapeHtml(item.fileName)}</div>`;
+        tdFile.title = item.filePath;
+        tdFile.innerHTML = `
+          <div style="font-size:11px;font-weight:600;word-break:break-all;">${escapeHtml(item.fileName)}</div>
+          <div class="file-path-sub">${escapeHtml(item.relativePath)}</div>
+        `;
 
         const tdName = createInputCell(item, 'name', tr);
         const tdNum = createInputCell(item, 'gs_number', tr, 'number');
@@ -515,7 +587,6 @@
       }[m]));
     }
 
-    // 初期言語を適用して描画
     applyLanguage();
   </script>
 </body>
