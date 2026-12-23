@@ -1,6 +1,6 @@
 {
   "name": "sfz-launcher",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "SFZ Finder & Drag-and-Drop Launcher for Sforzando",
   "main": "main.js",
   "scripts": {
