@@ -208,7 +208,7 @@
 
   <div class="toolbar">
     <div class="toolbar-row">
-      <input type="text" id="filter-text" placeholder="検索（名前・パス・出典・メモ）" style="flex: 1;" />
+      <input type="text" id="filter-text" placeholder="検索（スペース区切り・-で除外）" style="flex: 1;" />
       <span id="count-label" style="color: var(--muted); font-size: 11px; white-space: nowrap;">0/0</span>
     </div>
     <div class="toolbar-row">
@@ -250,7 +250,7 @@
         langBtn: 'EN',
         tabSearch: '検索',
         tabEdit: '編集',
-        searchPlaceholder: '検索（名前・パス・出典・メモ）',
+        searchPlaceholder: '検索（スペース区切り・-で除外）',
         allGs: 'すべての音色 (GS)',
         unregisteredOnly: 'メタ未登録のみ',
         save: '保存',
@@ -273,7 +273,7 @@
         langBtn: 'JP',
         tabSearch: 'Search',
         tabEdit: 'Edit',
-        searchPlaceholder: 'Search (name, path, source, memo)',
+        searchPlaceholder: 'Search (space: AND, -word: exclude)',
         allGs: 'All Programs (GS)',
         unregisteredOnly: 'Unregistered only',
         save: 'Save',
@@ -445,7 +445,12 @@
       render();
     });
 
-    document.getElementById('filter-text').addEventListener('input', render);
+    // 検索入力（デバウンス：入力が0.15秒止まったら検索）
+    let filterTimer = null;
+    document.getElementById('filter-text').addEventListener('input', () => {
+      clearTimeout(filterTimer);
+      filterTimer = setTimeout(render, 150);
+    });
     filterGsEl.addEventListener('change', render);
 
     // 一括保存
@@ -464,11 +469,24 @@
 
     function getFilteredAndSortedItems() {
       const q = document.getElementById('filter-text').value.trim().toLowerCase();
+      const tokens = q ? q.split(/[\s\u3000]+/) : [];
+
+      const includeKeywords = [];
+      const excludeKeywords = [];
+      for (const token of tokens) {
+        if (token.startsWith('-') && token.length > 1) {
+          excludeKeywords.push(token.slice(1));
+        } else if (token !== '-') {
+          includeKeywords.push(token);
+        }
+      }
+
       const gs = filterGsEl.value;
       const filtered = allItems.filter(item => {
         if (gs === 'unregistered' && item.hasMeta) return false;
         if (gs !== '' && gs !== 'unregistered' && String(item.meta.gs_number) !== gs) return false;
-        if (!q) return true;
+        if (includeKeywords.length === 0 && excludeKeywords.length === 0) return true;
+
         const hay = [
           item.fileName,
           item.relativePath,
@@ -477,7 +495,10 @@
           item.meta.source,
           item.meta.memo
         ].join(' ').toLowerCase();
-        return hay.includes(q);
+
+        const hasAllIncludes = includeKeywords.every(kw => hay.includes(kw));
+        const hasAnyExclude = excludeKeywords.some(kw => hay.includes(kw));
+        return hasAllIncludes && !hasAnyExclude;
       });
 
       filtered.sort((a, b) => {
@@ -493,77 +514,92 @@
       return filtered;
     }
 
+    const MAX_RENDER_ITEMS = 300; // 一度に描画する上限件数
+
     function render() {
       updateSortHeaders();
       const items = getFilteredAndSortedItems();
-      document.getElementById('count-label').textContent = `${items.length}/${allItems.length}`;
+      const displayItems = items.slice(0, MAX_RENDER_ITEMS);
 
-      // 検索 & D&D（パス表示付き3段リスト）
-      const sContainer = document.getElementById('tab-search');
-      sContainer.innerHTML = '';
-      for (const item of items) {
-        const div = document.createElement('div');
-        div.className = 'sfz-item';
-        div.draggable = true;
-        div.title = [
-          item.filePath,
-          item.meta.source ? `${t('sourceLabel')}: ${item.meta.source}` : '',
-          item.meta.memo ? `${t('memoLabel')}: ${item.meta.memo}` : ''
-        ].filter(Boolean).join('\n');
+      const countText = items.length > MAX_RENDER_ITEMS
+        ? `${MAX_RENDER_ITEMS}/${items.length} (全${allItems.length})`
+        : `${items.length}/${allItems.length}`;
+      document.getElementById('count-label').textContent = countText;
 
-        div.addEventListener('dragstart', (e) => {
-          e.preventDefault();
-          window.sfzAPI.startDrag(item.filePath);
-        });
+      const isEditTab = !document.getElementById('tab-edit').classList.contains('hidden');
 
-        const numStr = String(item.meta.gs_number).padStart(3, '0');
-        const statusBadge = item.hasMeta
-          ? ''
-          : `<span class="badge unregistered">${t('unregisteredBadge')}</span>`;
-        const subText = [item.meta.gs_program, item.meta.source, item.meta.memo].filter(Boolean).join(' / ');
+      if (!isEditTab) {
+        // 検索 & D&D（開いているときだけ描画）
+        const sContainer = document.getElementById('tab-search');
+        sContainer.innerHTML = '';
+        const frag = document.createDocumentFragment();
+        for (const item of displayItems) {
+          const div = document.createElement('div');
+          div.className = 'sfz-item';
+          div.draggable = true;
+          div.title = [
+            item.filePath,
+            item.meta.source ? `${t('sourceLabel')}: ${item.meta.source}` : '',
+            item.meta.memo ? `${t('memoLabel')}: ${item.meta.memo}` : ''
+          ].filter(Boolean).join('\n');
 
-        div.innerHTML = `
-          <div class="sfz-top">
-            <span class="badge">${numStr}</span>
-            <span class="sfz-name">${escapeHtml(item.meta.name)}</span>
-            ${statusBadge}
-          </div>
-          <div class="sfz-path">${escapeHtml(item.relativePath)}</div>
-          ${subText ? `<div class="sfz-sub">${escapeHtml(subText)}</div>` : ''}
-        `;
-        sContainer.appendChild(div);
-      }
+          div.addEventListener('dragstart', (e) => {
+            e.preventDefault();
+            window.sfzAPI.startDrag(item.filePath);
+          });
 
-      // 一括編集テーブル
-      const eBody = document.getElementById('edit-tbody');
-      eBody.innerHTML = '';
-      for (const item of items) {
-        const tr = document.createElement('tr');
-        if (dirtySet.has(item)) tr.classList.add('dirty-row');
+          const numStr = String(item.meta.gs_number).padStart(3, '0');
+          const statusBadge = item.hasMeta
+            ? ''
+            : `<span class="badge unregistered">${t('unregisteredBadge')}</span>`;
+          const subText = [item.meta.gs_program, item.meta.source, item.meta.memo].filter(Boolean).join(' / ');
 
-        const tdFile = document.createElement('td');
-        tdFile.title = item.filePath;
-        tdFile.innerHTML = `
-          <div style="font-size:11px;font-weight:600;word-break:break-all;">${escapeHtml(item.fileName)}</div>
-          <div class="file-path-sub">${escapeHtml(item.relativePath)}</div>
-        `;
+          div.innerHTML = `
+            <div class="sfz-top">
+              <span class="badge">${numStr}</span>
+              <span class="sfz-name">${escapeHtml(item.meta.name)}</span>
+              ${statusBadge}
+            </div>
+            <div class="sfz-path">${escapeHtml(item.relativePath)}</div>
+            ${subText ? `<div class="sfz-sub">${escapeHtml(subText)}</div>` : ''}
+          `;
+          frag.appendChild(div);
+        }
+        sContainer.appendChild(frag);
+      } else {
+        // 一括編集テーブル（開いているときだけ描画）
+        const eBody = document.getElementById('edit-tbody');
+        eBody.innerHTML = '';
+        const frag = document.createDocumentFragment();
+        for (const item of displayItems) {
+          const tr = document.createElement('tr');
+          if (dirtySet.has(item)) tr.classList.add('dirty-row');
 
-        const tdName = createInputCell(item, 'name', tr);
-        const tdNum = createInputCell(item, 'gs_number', tr, 'number');
-        const tdProg = createInputCell(item, 'gs_program', tr);
-        tdNum.querySelector('input').addEventListener('change', (e) => {
-          const n = parseInt(e.target.value, 10);
-          if (GS_MAP.has(n)) {
-            item.meta.gs_program = GS_MAP.get(n);
-            tdProg.querySelector('input').value = item.meta.gs_program;
-          }
-        });
+          const tdFile = document.createElement('td');
+          tdFile.title = item.filePath;
+          tdFile.innerHTML = `
+            <div style="font-size:11px;font-weight:600;word-break:break-all;">${escapeHtml(item.fileName)}</div>
+            <div class="file-path-sub">${escapeHtml(item.relativePath)}</div>
+          `;
 
-        const tdSource = createInputCell(item, 'source', tr);
-        const tdMemo = createInputCell(item, 'memo', tr);
+          const tdName = createInputCell(item, 'name', tr);
+          const tdNum = createInputCell(item, 'gs_number', tr, 'number');
+          const tdProg = createInputCell(item, 'gs_program', tr);
+          tdNum.querySelector('input').addEventListener('change', (e) => {
+            const n = parseInt(e.target.value, 10);
+            if (GS_MAP.has(n)) {
+              item.meta.gs_program = GS_MAP.get(n);
+              tdProg.querySelector('input').value = item.meta.gs_program;
+            }
+          });
 
-        tr.append(tdFile, tdName, tdNum, tdProg, tdSource, tdMemo);
-        eBody.appendChild(tr);
+          const tdSource = createInputCell(item, 'source', tr);
+          const tdMemo = createInputCell(item, 'memo', tr);
+
+          tr.append(tdFile, tdName, tdNum, tdProg, tdSource, tdMemo);
+          frag.appendChild(tr);
+        }
+        eBody.appendChild(frag);
       }
     }
 
