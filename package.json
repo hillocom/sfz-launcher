@@ -18,22 +18,22 @@
     "directories": {
       "output": "dist"
     },
-    "icon": "icon.png",
+    "icon": "sfz_launcher.ico",
     "files": [
       "main.js",
       "preload.js",
       "index.html",
-      "icon.png",
+      "sfz_launcher.ico",
       "package.json"
     ],
     "win": {
       "target": "portable",
-      "icon": "icon.png"
+      "icon": "sfz_launcher.ico"
     },
     "mac": {
       "target": "dmg",
       "category": "public.app-category.music",
-      "icon": "icon.png"
+      "icon": "sfz_launcher.ico"
     }
   }
 }
