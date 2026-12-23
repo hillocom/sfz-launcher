@@ -10,7 +10,7 @@ function createWindow() {
     height: 640,
     minWidth: 320,
     minHeight: 400,
-    icon: path.join(__dirname, 'icon.png'), // ★ウィンドウ・タスクバー用アイコン
+    icon: path.join(__dirname, 'sfz_launcher.ico'), // ★ウィンドウ・タスクバー用アイコン
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
