@@ -91,7 +91,7 @@
       min-width: 0;
     }
     .container {
-      height: calc(100vh - 102px);
+      height: calc(100vh - 130px);
       overflow-y: auto;
       padding: 4px;
     }
@@ -212,6 +212,9 @@
       <span id="count-label" style="color: var(--muted); font-size: 11px; white-space: nowrap;">0/0</span>
     </div>
     <div class="toolbar-row">
+      <input type="text" id="filter-exclude" placeholder="除外ワード（スペース区切り・例: [src]）" style="flex: 1;" />
+    </div>
+    <div class="toolbar-row">
       <select id="filter-gs" style="flex: 1;">
         <option value="">すべての音色 (GS)</option>
         <option value="unregistered">メタ未登録のみ</option>
@@ -251,6 +254,7 @@
         tabSearch: '検索',
         tabEdit: '編集',
         searchPlaceholder: '検索（スペース区切り・-で除外）',
+        excludePlaceholder: '除外ワード（スペース区切り・例: [src]）',
         allGs: 'すべての音色 (GS)',
         unregisteredOnly: 'メタ未登録のみ',
         save: '保存',
@@ -274,6 +278,7 @@
         tabSearch: 'Search',
         tabEdit: 'Edit',
         searchPlaceholder: 'Search (space: AND, -word: exclude)',
+        excludePlaceholder: 'Exclude words (space-separated, e.g. [src])',
         allGs: 'All Programs (GS)',
         unregisteredOnly: 'Unregistered only',
         save: 'Save',
@@ -291,7 +296,13 @@
       }
     };
 
-    let currentLang = localStorage.getItem('sfz_lang') ||
+    const STORAGE_KEYS = {
+      lang: 'sfz_lang',
+      lastDir: 'sfz_last_dir',
+      excludeText: 'sfz_exclude_text'
+    };
+
+    let currentLang = localStorage.getItem(STORAGE_KEYS.lang) ||
       (navigator.language && navigator.language.startsWith('ja') ? 'ja' : 'en');
 
     function t(key) {
@@ -336,6 +347,15 @@
     const GS_MAP = new Map(GS_PROGRAMS);
 
     const filterGsEl = document.getElementById('filter-gs');
+    const filterTextEl = document.getElementById('filter-text');
+    const filterExcludeEl = document.getElementById('filter-exclude');
+
+    // 前回の除外設定を復元
+    const savedExclude = localStorage.getItem(STORAGE_KEYS.excludeText);
+    if (savedExclude !== null) {
+      filterExcludeEl.value = savedExclude;
+    }
+
     for (const [num, name] of GS_PROGRAMS) {
       const opt = document.createElement('option');
       opt.value = String(num);
@@ -391,7 +411,8 @@
       document.querySelector('.tab-btn[data-tab="search"]').textContent = t('tabSearch');
       document.querySelector('.tab-btn[data-tab="edit"]').textContent = t('tabEdit');
 
-      document.getElementById('filter-text').placeholder = t('searchPlaceholder');
+      filterTextEl.placeholder = t('searchPlaceholder');
+      filterExcludeEl.placeholder = t('excludePlaceholder');
       document.getElementById('btn-save-all').textContent = t('save');
 
       if (filterGsEl.options.length >= 2) {
@@ -411,7 +432,7 @@
     // 言語切り替えボタン
     document.getElementById('btn-lang').addEventListener('click', () => {
       currentLang = currentLang === 'ja' ? 'en' : 'ja';
-      localStorage.setItem('sfz_lang', currentLang);
+      localStorage.setItem(STORAGE_KEYS.lang, currentLang);
       applyLanguage();
     });
 
@@ -436,20 +457,38 @@
       });
     });
 
-    // フォルダ選択
+    // フォルダを読み込む共通処理
+    async function loadFolder(dir) {
+      if (!dir) return;
+      try {
+        const items = await window.sfzAPI.scanSfz(dir);
+        allItems = items;
+        dirtySet.clear();
+        localStorage.setItem(STORAGE_KEYS.lastDir, dir);
+        render();
+      } catch (e) {
+        console.error('Folder scan failed:', dir, e);
+      }
+    }
+
+    // フォルダ選択ボタン
     document.getElementById('btn-open').addEventListener('click', async () => {
       const dir = await window.sfzAPI.selectFolder();
       if (!dir) return;
-      allItems = await window.sfzAPI.scanSfz(dir);
-      dirtySet.clear();
-      render();
+      await loadFolder(dir);
     });
 
-    // 検索入力（デバウンス：入力が0.15秒止まったら検索）
+    // 検索入力・除外入力（デバウンス：入力が0.15秒止まったら検索）
     let filterTimer = null;
-    document.getElementById('filter-text').addEventListener('input', () => {
+    function scheduleRender() {
       clearTimeout(filterTimer);
       filterTimer = setTimeout(render, 150);
+    }
+
+    filterTextEl.addEventListener('input', scheduleRender);
+    filterExcludeEl.addEventListener('input', () => {
+      localStorage.setItem(STORAGE_KEYS.excludeText, filterExcludeEl.value);
+      scheduleRender();
     });
     filterGsEl.addEventListener('change', render);
 
@@ -468,16 +507,28 @@
     });
 
     function getFilteredAndSortedItems() {
-      const q = document.getElementById('filter-text').value.trim().toLowerCase();
+      const q = filterTextEl.value.trim().toLowerCase();
       const tokens = q ? q.split(/[\s\u3000]+/) : [];
 
       const includeKeywords = [];
       const excludeKeywords = [];
+
+      // 検索欄のトークン（-付きは除外扱い）
       for (const token of tokens) {
         if (token.startsWith('-') && token.length > 1) {
           excludeKeywords.push(token.slice(1));
         } else if (token !== '-') {
           includeKeywords.push(token);
+        }
+      }
+
+      // 除外専用欄のトークン
+      const exQ = filterExcludeEl.value.trim().toLowerCase();
+      const exTokens = exQ ? exQ.split(/[\s\u3000]+/) : [];
+      for (const token of exTokens) {
+        const cleaned = token.startsWith('-') && token.length > 1 ? token.slice(1) : token;
+        if (cleaned && cleaned !== '-') {
+          excludeKeywords.push(cleaned);
         }
       }
 
@@ -623,7 +674,12 @@
       }[m]));
     }
 
+    // 初期化（言語反映 ＋ 前回のフォルダを自動読み込み）
     applyLanguage();
+    const lastDir = localStorage.getItem(STORAGE_KEYS.lastDir);
+    if (lastDir) {
+      loadFolder(lastDir);
+    }
   </script>
 </body>
 </html>
